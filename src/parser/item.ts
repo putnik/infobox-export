@@ -18,6 +18,37 @@ const START_PROPERTY: PropertyId = 'P580';
 const END_PROPERTY: PropertyId = 'P582';
 const MOMENT_PROPERTY: PropertyId = 'P585';
 
+/**
+ * Extracts date or range text in parentheses following a link,
+ * allowing a trailing list separator (comma, semicolon, or period).
+ */
+export function extractTimeFromNextSiblingText( text: string ): string {
+	const timeMatch: RegExpMatchArray | null = text.match( /^['"»]?\s*\(([^()]+)\)\s*[,;.]?\s*$/ );
+	return timeMatch ? timeMatch[ 1 ] : '';
+}
+
+/**
+ * Inserts resolved redirect targets after matching titles while preserving qualifiers.
+ */
+export function applyRedirects( titles: Title[], redirects: Array<{ from: string; to: string }> ): void {
+	for ( let i: number = 0; i < redirects.length; i++ ) {
+		for ( let j: number = 0; j < titles.length; j++ ) {
+			const lcTitle: string = lowercaseFirst( titles[ j ].label );
+			const lcRedirect: string = lowercaseFirst( redirects[ i ].from );
+			if ( lcTitle === lcRedirect ) {
+				titles[ j ].redirect = redirects[ i ].to;
+				titles.splice( j + 1, 0, {
+					label: redirects[ i ].to,
+					language: titles[ j ].language,
+					project: titles[ j ].project,
+					qualifiers: titles[ j ].qualifiers
+				} );
+				j++;
+			}
+		}
+	}
+}
+
 function getTimeSnaks( text: string, propertyId: PropertyId ): SnaksObject {
 	const snaks: SnaksObject = {};
 
@@ -131,13 +162,9 @@ export async function parseItem( context: Context ): Promise<Statement[]> {
 			if ( extractedUrl ) {
 				extractedUrl = extractedUrl.replace( /_/g, ' ' ).trim();
 
-				let timeString: string = '';
-				if ( $links[ j ].nextSibling ) {
-					const timeMatch: RegExpMatchArray | null = $links[ j ].nextSibling.textContent.match( /^['"»]?\s*\((.+)\)\s*$/ );
-					if ( timeMatch ) {
-						timeString = timeMatch[ 1 ];
-					}
-				}
+				const timeString: string = $links[ j ].nextSibling
+					? extractTimeFromNextSiblingText( $links[ j ].nextSibling.textContent )
+					: '';
 
 				const value: Title = {
 					label: uppercaseFirst( extractedUrl ),
@@ -191,21 +218,7 @@ export async function parseItem( context: Context ): Promise<Statement[]> {
 			titles: redirects
 		} );
 		if ( data.query && data.query.redirects ) {
-			for ( let i: number = 0; i < data.query.redirects.length; i++ ) {
-				for ( let j: number = 0; j < titles.length; j++ ) {
-					const lcTitle: string = lowercaseFirst( titles[ j ].label );
-					const lcRedirect: string = lowercaseFirst( data.query.redirects[ i ].from );
-					if ( lcTitle === lcRedirect ) {
-						titles[ j ].redirect = data.query.redirects[ i ].to;
-						titles.splice( j + 1, 0, {
-							label: data.query.redirects[ i ].to,
-							language: contentLanguage,
-							project: getConfig( 'project' )
-						} );
-						j++;
-					}
-				}
-			}
+			applyRedirects( titles, data.query.redirects );
 		}
 	}
 
